@@ -1,0 +1,56 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Environments
+.venv/
+venv/
+env/
+.env
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and runtime outputs
+*.log
+logs/
+lightning_logs/
+wandb/
+results/
+outputs/
+checkpoint/
+
+# Model artifacts
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Large dataset / medical files
+registered_data_png_v2/
+*.npy
+*.npz
+*.h5
+*.nii
+*.nii.gz
+
+# Compressed archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+
+# Notebook checkpoints
+.ipynb_checkpoints/

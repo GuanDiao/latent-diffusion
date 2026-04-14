@@ -1,0 +1,92 @@
+model:
+  base_learning_rate: 1.0e-4   # set to target_lr by starting main.py with '--scale_lr False'
+  target: ldm.models.diffusion.ddpm.LatentDiffusion
+  params:
+    linear_start: 0.0015
+    linear_end: 0.0155
+    num_timesteps_cond: 1
+    log_every_t: 200
+    timesteps: 1000
+    loss_type: l1
+    first_stage_key: "image"
+    cond_stage_key: "image"
+    image_size: 64  # 512 / 8 = 64 (latent size after 3 downsamples)
+    channels: 4     # latent channels (z_channels from autoencoder)
+    cond_stage_trainable: False
+    concat_mode: False
+    scale_by_std: True
+    monitor: 'train/loss_simple'
+
+    scheduler_config: # 500 warmup steps (about 62 epochs with batch_size=128)
+      target: ldm.lr_scheduler.LambdaLinearScheduler
+      params:
+        warm_up_steps: [500]
+        cycle_lengths: [10000000000000]
+        f_start: [1.e-6]
+        f_max: [1.]
+        f_min: [ 1.]
+
+    unet_config:
+      target: ldm.modules.diffusionmodules.openaimodel.UNetModel
+      params:
+        image_size: 64  # latent size
+        in_channels: 4  # latent channels
+        out_channels: 4 # latent channels
+        model_channels: 96   # Reduced from 128
+        attention_resolutions: [ 2, 4, 8 ]   # Remove attention at full resolution
+        num_res_blocks: 1    # Reduced from 2
+        channel_mult: [ 1,2,2,4 ]  # Reduced from [1,2,2,4,4]
+        num_heads: 4         # Reduced from 8
+        use_scale_shift_norm: True
+        resblock_updown: True
+        use_checkpoint: True  # Enable gradient checkpointing
+
+    first_stage_config:
+      target: ldm.models.autoencoder.AutoencoderKL
+      params:
+        embed_dim: 4
+        monitor: "val/rec_loss"
+        ckpt_path: "logs/2026-01-14T05-30-48_autoencoder_kl_grayscale_512/checkpoints/last.ckpt"
+        ddconfig:
+          double_z: True
+          z_channels: 4
+          resolution: 512
+          in_channels: 1  # Single channel grayscale
+          out_ch: 1       # Single channel grayscale
+          ch: 64          # Match autoencoder config
+          ch_mult: [ 1,2,4,4 ]  # Match autoencoder config
+          num_res_blocks: 1   # Match autoencoder config
+          attn_resolutions: [ ]
+          dropout: 0.0
+        lossconfig:
+          target: torch.nn.Identity
+
+    cond_stage_config: "__is_unconditional__"
+
+data:
+  target: main.DataModuleFromConfig
+  params:
+    batch_size: 2
+    num_workers: 4
+    wrap: False
+    train:
+      target: ldm.data.lsun.GrayscaleTrain
+      params:
+        size: 512
+
+lightning:
+  callbacks:
+    image_logger:
+      target: main.ImageLogger
+      params:
+        batch_frequency: 500
+        max_images: 8
+        increase_log_steps: False
+        log_images_kwargs:
+          inpaint: False
+          plot_diffusion_rows: False
+          plot_progressive_rows: False
+          plot_denoise_rows: False
+
+  trainer:
+    benchmark: True

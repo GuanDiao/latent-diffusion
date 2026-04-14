@@ -1,0 +1,201 @@
+model:
+  base_learning_rate: 1.0e-04
+  target: ldm.models.diffusion.physics_prior_ldm.PhysicsPriorLatentDiffusion
+  params:
+    beta_schedule: "sqrt_linear"   # β空间线性插值，与APT的np.linspace(0.0001, 0.02, 1000)一致
+    linear_start: 0.0001
+    linear_end: 0.02
+    log_every_t: 200
+    timesteps: 1000
+    loss_type: l2
+    first_stage_key: "image"
+    image_size: 32
+    channels: 16  # 4期相 × 4通道
+    scale_by_std: True
+    monitor: "loss_total_epoch"
+    use_ema: True
+    
+    # 期相参数
+    num_phases: 4
+    latent_channels: 4
+    latent_size: 32
+
+    # 损失权重
+    loss_hemo_weight: 1.0
+    loss_anat_weight: 1.0
+    loss_anat_perceptual_weight: 0.1  # LPIPS感知损失权重
+    hemo_param_weights: [1.0, 10.0, 10.0]   # A, α, β (归一化到[0,1]后，α/β变化更微小需更高权重，参考hemodynamics_prediction)
+
+    # 新增损失权重 (来自 train_decoupling.py 验证有效的配置)
+    loss_phys_weight: 2.0      # 物理一致性损失权重
+    loss_bg_weight: 0.5        # 背景正则化权重
+    loss_orth_weight: 0.1      # 特征正交损失权重
+    anat_grad_scale: 0.1       # 解剖分支梯度缩放因子
+
+    # 是否使用LPIPS (需要安装lpips包)
+    use_lpips: True
+
+    # 是否启用SPADE解剖条件注入 (False时UNet不接收F_ana，用于消融实验)
+    use_spade_condition: True
+
+    # 优化器正则化
+    weight_decay: 0.05           # AdamW权重衰减 (默认0.01→0.05 缓解过拟合)
+    
+    # Transformer解耦模块配置 (Cross-Attention 优化版)
+    transformer_config:
+      target: ldm.modules.decoupling.FeatureDecouplingTransformer
+      params:
+        in_channels: 4           # VAE潜在通道数
+        embed_dim: 128           # Transformer嵌入维度 (256→128 缓解过拟合)
+        num_heads: 4             # 注意力头数 (8→4 对应embed_dim减半)
+        num_encoder_layers: 2    # 输入编码器层数
+        num_decoder_layers: 4    # 查询解耦器层数
+        mlp_ratio: 2.0           # FFN倍数 (4.0→2.0)
+        dropout: 0.1             # 增加dropout防过拟合 (0.0→0.1)
+        latent_height: 32        # 潜在空间高度
+        latent_width: 32         # 潜在空间宽度
+        num_phases: 4
+        use_freq_calibration: False  # 频域感知特征校准模块 (latent空间频域先验不可靠，保持关闭)
+        use_ana_content_init: False   # CAQI: Q_ana += proj(z_SP), 用SP初始化解剖查询
+        use_dyn_content_init: False   # CAQI: Q_dyn += proj(mean(z_enh-z_SP)), 用造影差值初始化动力学查询
+    
+    # 动力学解码器配置
+    hemo_decoder_config:
+      target: ldm.modules.decoupling.HemodynamicDecoder
+      params:
+        in_channels: 4
+        hidden_channels: 64
+        out_channels: 3  # A, α, β
+        output_size: 256  # 输出与原始图像相同尺寸
+    
+    # 解剖解码器配置 (带上采样，输出256x256像素空间图像)
+    anat_decoder_config:
+      target: ldm.modules.decoupling.AnatomicalDecoder
+      params:
+        in_channels: 4
+        hidden_channels: 64
+        output_size: 256  # 输出与原始SP图像相同尺寸
+    
+    # 学习率调度
+    scheduler_config:
+      target: ldm.lr_scheduler.LambdaLinearScheduler
+      params:
+        warm_up_steps: [1000]
+        cycle_lengths: [10000000000000]
+        f_start: [1.e-6]
+        f_max: [1.]
+        f_min: [1.]
+
+    # UNet配置 (带SPADE条件注入)
+    unet_config:
+      target: ldm.modules.diffusionmodules.unet_with_spade.UNetModelWithSPADE
+      params:
+        image_size: 32
+        in_channels: 16          # 4期相 × 4通道
+        out_channels: 16
+        model_channels: 128       # 64→32 进一步缓解过拟合 (需能被GroupNorm的32整除)
+        attention_resolutions: [4, 8]  # 去掉最高分辨率attention
+        num_res_blocks: 2
+        channel_mult: [1, 2, 2, 2]
+        num_heads: 4
+        dropout: 0.1             # 新增UNet dropout
+        use_scale_shift_norm: True
+        resblock_updown: True
+        use_spatial_transformer: False
+        use_checkpoint: True
+        legacy: False
+        # SPADE参数
+        spade_cond_channels: 4     # F_ana的通道数
+        spade_hidden_channels: 32  # 64→32 进一步缓解过拟合
+
+    # VAE配置 (预训练，冻结)
+    first_stage_config:
+      target: ldm.models.autoencoder.AutoencoderKL
+      params:
+        embed_dim: 4
+        monitor: "val/rec_loss"
+        ckpt_path: "logs/2026-03-13T02-43-54_autoencoder_kl_multiphase_256/checkpoints/last.ckpt"  # 替换为实际路径
+        ddconfig:
+          double_z: True
+          z_channels: 4
+          resolution: 256
+          in_channels: 1
+          out_ch: 1
+          ch: 64
+          ch_mult: [1, 2, 4, 4]
+          num_res_blocks: 2
+          attn_resolutions: []
+          dropout: 0.0
+        lossconfig:
+          target: torch.nn.Identity
+
+    # 条件配置 (无条件，条件通过SPADE注入)
+    cond_stage_config: __is_unconditional__
+
+data:
+  target: main.DataModuleFromConfig
+  params:
+    batch_size: 8
+    num_workers: 4
+    wrap: False
+    train:
+      target: ldm.data.multiphase_physics.MultiPhasePhysicsTrain
+      params:
+        data_root: "."              # CSV中的路径已包含 registered_data_png
+        split_dir: "dataset_splits"
+        fold: 5
+        image_size: 256
+        load_params: True           # 加载动力学参数 (A, α, β)
+        # 物理一致性数据增强 (所有变换同步施加到4期相图像和参数图)
+        flip_p: 0.5                 # 随机水平翻转
+        flip_v_p: 0.5              # 随机垂直翻转
+        rot90_p: 0.0               # 随机90°/180°/270°旋转 (关闭)
+        rotation_range: 10          # 随机旋转 ±10° (双线性插值)
+        scale_range: 0.1            # 随机缩放 [0.9, 1.1]
+    # 暂不使用验证集
+    # validation:
+    #   target: ldm.data.multiphase_physics.MultiPhasePhysicsValidation
+    #   params:
+    #     data_root: "."
+    #     split_dir: "dataset_splits"
+    #     fold: 0
+    #     image_size: 256
+    #     load_params: True
+
+lightning:
+  callbacks:
+    image_logger:
+      target: main.ImageLogger
+      params:
+        batch_frequency: 500
+        max_images: 4
+        increase_log_steps: False
+    periodic_checkpoint:
+      target: main.PeriodicCheckpoint
+      params:
+        every_n_epochs: 50    # 每50个epoch保存一次last.ckpt
+    diffusion_metrics:
+      target: main.DiffusionMetricsLogger
+      params:
+        every_n_steps: 5000
+        n_samples: 50
+        fold: 5
+        input_phases: [0, 1]     # SP+AP 作为输入
+        target_phases: [2, 3]    # 生成 VP+DP
+        num_inference_steps: 50
+        start_idx1: 20
+        use_stage2: False        # 跳过stage2加速评估, 全量评估用推理脚本
+
+  modelcheckpoint:
+    params:
+      save_last: False         # 禁用默认的每epoch保存last.ckpt，由PeriodicCheckpoint处理
+      save_top_k: 0            # 不保存基于指标的checkpoint
+    # params:
+    #   save_last: True
+    #   save_top_k: 3
+    #   monitor: "loss_total_epoch"
+    #   mode: "min"
+
+  trainer:
+    benchmark: True
+    accumulate_grad_batches: 1

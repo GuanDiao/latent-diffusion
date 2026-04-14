@@ -1,0 +1,34 @@
+# PyTorch (install according to your CUDA version from https://pytorch.org)
+torch>=2.0.0
+torchvision>=0.15.0
+torchaudio>=2.0.0
+
+# PyTorch Lightning
+pytorch-lightning>=2.0.0
+lightning-utilities>=0.8.0
+
+# Core dependencies
+numpy>=1.20.0
+pillow>=9.0.0
+omegaconf>=2.1.0
+einops>=0.6.0
+tqdm>=4.60.0
+
+# Image processing
+albumentations>=1.0.0
+opencv-python-headless>=4.5.0
+imageio>=2.9.0
+imageio-ffmpeg>=0.4.2
+
+# Transformers and CLIP (optional, for conditional models)
+transformers>=4.0.0
+
+# Metrics
+torch-fidelity>=0.3.0
+torchmetrics>=0.10.0
+
+# Debugging (optional)
+pudb>=2019.2
+
+# Taming Transformers (required for autoencoder losses)
+# Install from: git+https://github.com/CompVis/taming-transformers.git

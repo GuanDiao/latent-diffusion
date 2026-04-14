@@ -1,0 +1,65 @@
+model:
+  base_learning_rate: 1.0e-4
+  target: ldm.models.autoencoder.AutoencoderKL
+  params:
+    monitor: "train/rec_loss"
+    embed_dim: 4
+    lossconfig:
+      target: ldm.modules.losses.contperceptual.LPIPSWithDiscriminator
+      params:
+        disc_start: 999999999  # 禁用判别器，避免小数据集GAN训练不稳定
+        kl_weight: 0.00001
+        disc_weight: 0.5
+        disc_in_channels: 1  # Single channel for grayscale
+        disc_num_layers: 2   # Reduce discriminator layers
+        perceptual_weight: 1.0  # Enable LPIPS for grayscale (auto converts to RGB)
+        ssim_weight: 1.0       # SSIM structural similarity loss
+
+    ddconfig:
+      double_z: True
+      z_channels: 4
+      resolution: 256       # Changed from 512 to 256
+      in_channels: 1        # Single channel grayscale input
+      out_ch: 1             # Single channel grayscale output
+      ch: 64                # Base channel count
+      ch_mult: [ 1,2,4,4 ]  # 3 downsamples: 256->32 latent, channels [32,64,128,128]
+      num_res_blocks: 2     # Residual blocks per resolution
+      attn_resolutions: [ ]
+      dropout: 0.0
+
+data:
+  target: main.DataModuleFromConfig
+  params:
+    batch_size: 16           # Can use larger batch size with 256x256
+    num_workers: 4
+    wrap: False
+    train:
+      target: ldm.data.lsun.MultiPhaseCTTrain
+      params:
+        size: 256
+        fold: 5             # Use fold 0 for training
+        flip_p: 0.5         # 随机水平翻转
+        flip_v_p: 0.5       # 随机垂直翻转
+        rot90_p: 0.0        # 随机90°/180°/270°旋转 (无插值，完全无损)
+        rotation_range: 10   # 随机旋转 ±10°
+        scale_range: 0.1     # 随机缩放 [0.9, 1.1]
+    # validation 已移除，避免测试集数据泄漏
+
+lightning:
+  callbacks:
+    image_logger:
+      target: main.ImageLogger
+      params:
+        batch_frequency: 1000
+        max_images: 8
+        increase_log_steps: True
+    reconstruction_metrics:
+      target: main.ReconstructionMetricsLogger
+      params:
+        every_n_steps: 1000
+        n_samples: 100
+        fold: 5
+        size: 256
+
+  trainer:
+    benchmark: True

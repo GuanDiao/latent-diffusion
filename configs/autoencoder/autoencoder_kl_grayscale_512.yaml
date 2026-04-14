@@ -1,0 +1,50 @@
+model:
+  base_learning_rate: 1.0e-4
+  target: ldm.models.autoencoder.AutoencoderKL
+  params:
+    monitor: "train/rec_loss"
+    embed_dim: 4
+    lossconfig:
+      target: ldm.modules.losses.contperceptual.LPIPSWithDiscriminator
+      params:
+        disc_start: 10000
+        kl_weight: 0.00001
+        disc_weight: 0.5
+        disc_in_channels: 1  # Single channel for grayscale
+        disc_num_layers: 2   # Reduce discriminator layers
+        perceptual_weight: 0.5  # Enable LPIPS for grayscale (auto converts to RGB)
+
+    ddconfig:
+      double_z: True
+      z_channels: 4
+      resolution: 512
+      in_channels: 1  # Single channel grayscale input
+      out_ch: 1       # Single channel grayscale output
+      ch: 64          # Reduced from 128 to 64
+      ch_mult: [ 1,2,4,4 ]  # 3 downsamples, 512->64 latent
+      num_res_blocks: 1   # Reduced from 2 to 1
+      attn_resolutions: [ ]
+      dropout: 0.0
+
+data:
+  target: main.DataModuleFromConfig
+  params:
+    batch_size: 2
+    num_workers: 4
+    wrap: True
+    train:
+      target: ldm.data.lsun.GrayscaleTrain
+      params:
+        size: 512
+
+lightning:
+  callbacks:
+    image_logger:
+      target: main.ImageLogger
+      params:
+        batch_frequency: 1000
+        max_images: 8
+        increase_log_steps: True
+
+  trainer:
+    benchmark: True
